@@ -1,0 +1,12 @@
+const assert=require('node:assert/strict')
+const code=require('node:fs').readFileSync(__dirname+'/index.html','utf8').split('<script id="math">')[1].split('</script>')[0]
+const run=name=>require('node:vm').runInNewContext(code+';'+name)
+const fit=run('fit')
+const a=fit('X,Y\n0,1\n1,3\n2,5')
+assert.equal(a.m,2);assert.equal(a.b,1);assert.equal(a.r2,1)
+assert.equal(fit('1;3\n2;2\n3;1').m,-1)
+assert.equal(fit('1 2\n2 2\n3 2').r2,null)
+assert.throws(()=>fit('1,2\n1,3\n1,4'))
+assert.throws(()=>fit('1,2\n2,\n3,4'))
+assert.ok(Math.abs(fit('0 1\n1 2\n2 1').sd-Math.sqrt(2/3))<1e-10)
+console.log('Checks passed')

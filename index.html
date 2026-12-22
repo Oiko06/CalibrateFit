@@ -1,0 +1,102 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CalibrateFit · Fit a calibration curve</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1220px;padding:0 4vw 32px;background:#f4f6fa;color:#19253a;font:15px/1.5 system-ui,sans-serif;--ink:#2845a4}header,.line,form,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding:21px 0;border-bottom:1px solid #ced5de}header b{font-size:21px;letter-spacing:-.7px}b i{border-radius:8px;background:var(--ink);color:white;padding:5px 10px;margin-right:8px;font-style:normal}a{color:var(--ink)}h1{font-size:clamp(28px,4vw,44px);line-height:1.15;letter-spacing:-1.6px;margin:26px 0 8px}p,small,footer{color:#516177}p{margin:0 0 18px}h2{font-size:18px;margin:0 0 12px}
+main{display:grid;grid-template-columns: minmax(310px,2fr) minmax(0,3fr);gap:18px;align-items:start}article{background:white;border:1px solid #dfe5ec;border-radius:16px;padding:20px;min-width:0;margin-bottom:16px}form{align-items:flex-end}label{flex:1 1 124px;font-weight:600;font-size:13px;min-width:0;display:block}.full{flex-basis:100%}input,select,button,textarea,.file{display:block;width:100%;margin-top:5px;border:1px solid #c8d1de;padding:10px 12px;border-radius:8px;background:white;color:inherit;font:inherit;font-size:15px;font-weight:400;min-width:0}
+button,.file{cursor:pointer;width:auto;font-size:14px;font-weight:600}.file{flex:none}button:hover,.file:hover{border-color:var(--ink)}button:disabled{opacity:.5;cursor:default}.primary,.dark{background:var(--ink);color:white}.dark small,.dark p{color:#e2eeff}.dark strong{display:block;font-size:clamp(24px,3vw,34px);letter-spacing:-.8px;font-variant-numeric:tabular-nums}.dark .line{margin:12px 0}
+textarea{height:190px;font:15px/1.5 monospace;resize:vertical}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{padding:8px 5px;text-align:right;white-space:nowrap;border-bottom:1px solid #e6ebf0}td:first-child,th:first-child{text-align:left}th{font-size:12px;color:#516177}summary{cursor:pointer;font-weight:650}details p{margin:10px 0}footer{font-size:13px}.error{color:#ab3024;margin-top:8px}canvas{width:100%;height:280px;display:block}button.mini{padding:4px 8px;display:inline;margin:2px}progress{width:100%;accent-color:var(--ink)}[hidden]{display:none!important}
+@media(max-width:800px){main{grid-template-columns:100%}article{padding:15px}header{font-size:13px}.dark strong{font-size:24px}}
+</style>
+<header><b><i>∑</i> CalibrateFit</b><a href="https://github.com/Oiko06/CalibrateFit">Source &amp; methods ↗</a></header>
+<h1>Fit a calibration curve</h1><p>Turn paired observations into a regression line. Check residuals before using the model.</p>
+<main><div><article><h2>Reference data</h2><label>One pair per line · X, Y<textarea id="data" spellcheck="false" placeholder="0, 0.02&#10;1, 0.48&#10;2, 1.01"></textarea></label><small>Use commas, spaces, tabs or semicolons. Use a decimal point. An X,Y header is optional.</small><div class="line"><label class="file">Import CSV<input hidden type="file" id="file" accept=".csv,.txt,.tsv"></label><button id="demo">Sensor example</button><button id="clear">Clear</button></div><div role="alert" class="error" id="err"></div></article>
+<article><h2>Estimate a value</h2><label>Direction<select id="direction"><option>Predict Y from X</option><option>Estimate X from Y</option></select></label><label>Input<input id="value" type="number" step="any" value="2.5"></label><p id="estimate" aria-live="polite"></p><small>Inverse mode solves the fitted equation for X. It does not refit the data.</small></article></div>
+<div><article class="dark"><small>Ordinary least squares · fitted equation</small><strong id="line"></strong><div class="line" id="stats"></div></article>
+<article><div class="line"><h2>Model diagnostics</h2><button id="toggle">View residuals</button></div><canvas id="chart" aria-label="Scatter plot of observed pairs and fitted line"></canvas><div class="line"><small id="range"></small><button class="primary" id="export">Export results</button></div></article>
+<article><details><summary>Residuals and uncertainty</summary><p id="se"></p><p>Residual = observed Y − fitted Y. A curve in the residuals suggests that a straight line may miss a pattern. Standard errors assume independent errors with constant variance and fixed X.</p><div class="scroll"><table><thead><tr><th>X</th><th>Y</th><th>Fit</th><th>Residual</th></tr></thead><tbody id="rows"></tbody></table></div><small>First 100 rows shown. CSV includes all observations.</small></details></article></div></main>
+<footer><span>Runs locally · No tracking or uploads</span><a href="https://github.com/Oiko06/CalibrateFit/issues">Report an issue</a></footer>
+<script id="math">
+function fit(text){
+ const raw=text.trim().split(/\r?\n/)
+ if(raw.length>10001)throw Error('Use up to 10,000 observations.')
+ const pts=[]
+ raw.forEach((s,i)=>{
+  if(!s.trim())return
+  const p=s.trim().split(/\s*[,;\t]\s*| +/)
+  if(i===0&&p.join(',').toLowerCase()==='x,y')return
+  if(p.length!==2||p.some(x=>!/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(x)||!Number.isFinite(+x)))throw Error('Invalid pair on line '+(i+1))
+  pts.push(p.map(Number))
+ })
+ const n=pts.length
+ if(n<3||n>10000)throw Error('Enter 3 to 10,000 observations.')
+ const sum=f=>pts.reduce((a,[x,y])=>a+f(x,y),0)
+ const mx=sum(x=>x)/n,my=sum((x,y)=>y)/n,xx=sum(x=>(x-mx)**2),yy=sum((x,y)=>(y-my)**2)
+ if(!xx||pts.every(p=>p[0]===pts[0][0]))throw Error('Use at least two distinct X values.')
+ const m=sum((x,y)=>(x-mx)*(y-my))/xx,b=my-m*mx
+ const predict=x=>my+m*(x-mx)
+ const rows=pts.map(([x,y])=>[x,y,predict(x),y-predict(x)])
+ const rss=sum((x,y)=>(y-predict(x))**2),sd=Math.sqrt(rss/(n-2))
+ const sm=sd/Math.sqrt(xx),sb=sd*Math.sqrt(1/n+mx*mx/xx)
+ if(![m,b,sd,sm,sb,yy,xx].every(Number.isFinite))throw Error('Rescale your measurements.')
+ return {rows,n,m,b,predict,sm,sb,sd,r2:yy&&!pts.every(p=>p[1]===pts[0][1])?1-rss/yy:null}
+}
+</script>
+<script>
+const $=id=>document.getElementById(id),set=(id,x)=>$(id).textContent=x
+function csv(name,rows){
+ const text=rows.map(row=>row.map(v=>typeof v==='number'?v:'"'+String(v).replace(/^([\s]*[=@+\-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n')
+ const link=document.createElement('a');link.download=name+'.csv';link.href=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+}
+function row(id,values){
+ const r=$(id).insertRow();for(const x of values)r.insertCell().textContent=x
+ return r
+}
+const example='X,Y\n0,0.02\n1,0.48\n2,1.01\n3,1.49\n4,2.04\n5,2.47\n6,3.01'
+let model,residual=false
+const fmt=x=>x==null?'undefined':String(+x.toPrecision(6))
+function draw(){
+ const canvas=$('chart'),w=canvas.clientWidth,h=canvas.clientHeight,r=devicePixelRatio
+ canvas.width=w*r;canvas.height=h*r
+ if(!model)return
+ const c=canvas.getContext('2d');c.scale(r,r)
+ const xs=model.rows.map(p=>p[0]),ys=model.rows.map(p=>p[residual?3:1])
+ const lo=Math.min(...xs),hi=Math.max(...xs),a=Math.min(...ys,residual?0:model.predict(lo),residual?0:model.predict(hi)),b=Math.max(...ys,residual?0:model.predict(lo),residual?0:model.predict(hi))
+ const d=(b-a||1)*.1,X=x=>65+(w-98)*(x-lo)/(hi-lo),Y=y=>h-34-(h-54)*(y-a+d)/(b-a+2*d)
+ c.fillStyle='#53627c';c.font='11px monospace';c.strokeStyle='#e1e6ef'
+ for(let i=0;i<=4;i++){
+ const x=lo+(hi-lo)*i/4,y=a-d+(b-a+2*d)*i/4
+ c.beginPath();c.moveTo(X(x),20);c.lineTo(X(x),h-34);c.moveTo(65,Y(y));c.lineTo(w-33,Y(y));c.stroke()
+ c.textAlign='right';c.fillText(+y.toPrecision(3),58,Y(y)+3,55);c.textAlign='center';c.fillText(+x.toPrecision(3),X(x),h-12,(w-98)/4)
+ }
+ c.strokeStyle='#e65d30';c.lineWidth=2;c.beginPath();c.moveTo(X(lo),Y(residual?0:model.predict(lo)));c.lineTo(X(hi),Y(residual?0:model.predict(hi)));c.stroke()
+ c.fillStyle='#2845a4ba';xs.forEach((x,i)=>{c.beginPath();c.arc(X(x),Y(ys[i]),4,0,Math.PI*2);c.fill()})
+ set('range',(residual?'Residual':'Observed Y')+' vs X · '+fmt(lo)+' to '+fmt(hi))
+}
+function estimate(){
+ const inverse=$('direction').selectedIndex,x=+$('value').value
+ if(!model||!$('value').value)return set('estimate','')
+ if(inverse&&!model.m)return set('estimate','No inverse for a horizontal line.')
+ const v=inverse?(x-model.b)/model.m:model.predict(x),ref=inverse?v:x,xs=model.rows.map(r=>r[0])
+ set('estimate',(inverse?'X ≈ ':'Y ≈ ')+fmt(v)+(ref<Math.min(...xs)||ref>Math.max(...xs)?' · Outside calibration range':''))
+}
+function update(){
+ model=null;for(const id of ['line','stats','rows','err','range','se'])set(id,'')
+ try{
+ model=fit($('data').value)
+ const {m,b,n,r2,sd,sm,sb,rows}=model
+ set('line','Y = '+fmt(m)+' X '+(b<0?'− ':'+ ')+fmt(Math.abs(b)))
+ set('stats','n = '+n+'  ·  R² = '+fmt(r2)+'  ·  Residual SD = '+fmt(sd))
+ set('se','Slope SE = '+fmt(sm)+' · Intercept SE = '+fmt(sb))
+ rows.slice(0,100).forEach(p=>row('rows',p.map(fmt)))
+ }catch(e){set('err',e.message);set('line','Waiting for valid data')}
+ $('export').disabled=!model;draw();estimate()
+}
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;e.target.value='';if(f.size>1000000)return set('err','Use a file smaller than 1 MB.');$('data').value=await f.text();update()}
+$('toggle').onclick=()=>{residual=!residual;set('toggle',residual?'View fit':'View residuals');draw()}
+$('export').onclick=()=>csv('calibration',[['X','Y','predicted','residual'],...model.rows])
+$('data').oninput=update;$('direction').onchange=$('value').oninput=estimate
+$('clear').onclick=()=>{$('data').value='';update()}
+$('demo').onclick=()=>{$('data').value=example;update()}
+window.onresize=draw;$('demo').click()
+</script></html>
