@@ -10,7 +10,7 @@ textarea{height:190px;font:15px/1.5 monospace;resize:vertical}.scroll{overflow:a
 </style>
 <header><b><i>∑</i> CalibrateFit</b><a href="https://github.com/Oiko06/CalibrateFit">Source &amp; methods ↗</a></header>
 <h1>Fit a calibration curve</h1><p>Turn paired observations into a regression line. Check residuals before using the model.</p>
-<main><div><article><h2>Reference data</h2><label>One pair per line · X, Y<textarea id="data" spellcheck="false" placeholder="0, 0.02&#10;1, 0.48&#10;2, 1.01"></textarea></label><small>Use commas, spaces, tabs or semicolons. Use a decimal point. An X,Y header is optional.</small><div class="line"><label class="file">Import CSV<input hidden type="file" id="file" accept=".csv,.txt,.tsv"></label><button id="demo">Sensor example</button><button id="clear">Clear</button></div><div role="alert" class="error" id="err"></div></article>
+<main><div><article><h2>Reference data</h2><label>One pair per line · X, Y<textarea id="data" spellcheck="false" placeholder="0, 0.02&#10;1, 0.48&#10;2, 1.01"></textarea></label><small>Use decimal points with commas, spaces or tabs between columns. For decimal commas, separate columns with a semicolon (1,5; 4,25). Optional header: X,Y or X;Y.</small><div class="line"><label class="file">Import CSV<input hidden type="file" id="file" accept=".csv,.txt,.tsv"></label><button id="demo">Sensor example</button><button id="clear">Clear</button></div><div role="alert" class="error" id="err"></div></article>
 <article><h2>Estimate a value</h2><label>Direction<select id="direction"><option>Predict Y from X</option><option>Estimate X from Y</option></select></label><label>Input<input id="value" type="number" step="any" value="2.5"></label><p id="estimate" aria-live="polite"></p><small>Inverse mode solves the fitted equation for X. It does not refit the data.</small></article></div>
 <div><article class="dark"><small>Ordinary least squares · fitted equation</small><strong id="line"></strong><div class="line" id="stats"></div></article>
 <article><div class="line"><h2>Model diagnostics</h2><button id="toggle">View residuals</button></div><canvas id="chart" aria-label="Scatter plot of observed pairs and fitted line"></canvas><div class="line"><small id="range"></small><button class="primary" id="export">Export results</button></div></article>
@@ -20,11 +20,16 @@ textarea{height:190px;font:15px/1.5 monospace;resize:vertical}.scroll{overflow:a
 function fit(text){
  const raw=text.trim().split(/\r?\n/)
  if(raw.length>10001)throw Error('Use up to 10,000 observations.')
+ // Choose the column delimiter before interpreting commas as decimal marks.
+ const semicolon=/[;\u037e]/
+ const useSemicolon=raw.some(line=>semicolon.test(line))
  const pts=[]
  raw.forEach((s,i)=>{
   if(!s.trim())return
-  const p=s.trim().split(/\s*[,;\t]\s*| +/)
-  if(i===0&&p.join(',').toLowerCase()==='x,y')return
+  if(i===0&&/^\s*x\s*[,;\u037e\s]\s*y\s*$/i.test(s))return
+  const p=useSemicolon
+   ? s.split(semicolon).map(field=>field.trim().replace(/,(?=\d)/,'.'))
+   : s.trim().split(/\s*[,\t]\s*| +/)
   if(p.length!==2||p.some(x=>!/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(x)||!Number.isFinite(+x)))throw Error('Invalid pair on line '+(i+1))
   pts.push(p.map(Number))
  })
