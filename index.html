@@ -14,9 +14,27 @@ textarea{height:190px;font:15px/1.5 monospace;resize:vertical}.scroll{overflow:a
 <article><h2>Estimate a value</h2><label>Direction<select id="direction"><option>Predict Y from X</option><option>Estimate X from Y</option></select></label><label>Input<input id="value" type="number" step="any" value="2.5"></label><p id="estimate" aria-live="polite"></p><small>Inverse mode solves the fitted equation for X. It does not refit the data.</small></article></div>
 <div><article class="dark"><small>Ordinary least squares · fitted equation</small><strong id="line"></strong><div class="line" id="stats"></div></article>
 <article><div class="line"><h2>Model diagnostics</h2><button id="toggle">View residuals</button></div><canvas id="chart" aria-label="Scatter plot of observed pairs and fitted line"></canvas><div class="line"><small id="range"></small><button class="primary" id="export">Export results</button></div></article>
+<article>
+<h2>Leave-one-out check</h2>
+<p id="validation" aria-live="polite"></p>
+<small>Each reading is predicted using the other pairs. Errors are in Y units. Inspect the largest miss before changing any data.</small>
+</article>
 <article><details><summary>Residuals and uncertainty</summary><p id="se"></p><p>Residual = observed Y − fitted Y. A curve in the residuals suggests that a straight line may miss a pattern. Standard errors assume independent errors with constant variance and fixed X.</p><div class="scroll"><table><thead><tr><th>X</th><th>Y</th><th>Fit</th><th>Residual</th></tr></thead><tbody id="rows"></tbody></table></div><small>First 100 rows shown. CSV includes all observations.</small></details></article></div></main>
 <footer><span>Runs locally · No tracking or uploads</span><a href="https://github.com/Oiko06/CalibrateFit/issues">Report an issue</a></footer>
 <script id="math">
+// PRESS identity for simple linear regression with an intercept.
+function leaveOneOut(rows,mx,xx){
+ let norm=0,worst=null
+ for(const [x,y,,residual] of rows){
+  const remaining=1-1/rows.length-(x-mx)**2/xx
+  if(remaining<=1e-10)return null
+  const error=residual/remaining
+  norm=Math.hypot(norm,error)
+  if(!Number.isFinite(norm)||!Number.isFinite(y-error))return null
+  if(!worst||Math.abs(error)>Math.abs(worst.error))worst={x,y,predicted:y-error,error}
+ }
+ return {rmse:norm/Math.sqrt(rows.length),worst}
+}
 function fit(text){
  const raw=text.trim().split(/\r?\n/)
  if(raw.length>10001)throw Error('Use up to 10,000 observations.')
@@ -44,7 +62,7 @@ function fit(text){
  const rss=sum((x,y)=>(y-predict(x))**2),sd=Math.sqrt(rss/(n-2))
  const sm=sd/Math.sqrt(xx),sb=sd*Math.sqrt(1/n+mx*mx/xx)
  if(![m,b,sd,sm,sb,yy,xx].every(Number.isFinite))throw Error('Rescale your measurements.')
- return {rows,n,m,b,predict,sm,sb,sd,r2:yy&&!pts.every(p=>p[1]===pts[0][1])?1-rss/yy:null}
+ return {validation:leaveOneOut(rows,mx,xx),rows,n,m,b,predict,sm,sb,sd,r2:yy&&!pts.every(p=>p[1]===pts[0][1])?1-rss/yy:null}
 }
 </script>
 <script>
@@ -86,12 +104,17 @@ function estimate(){
  set('estimate',(inverse?'X ≈ ':'Y ≈ ')+fmt(v)+(ref<Math.min(...xs)||ref>Math.max(...xs)?' · Outside calibration range':''))
 }
 function update(){
- model=null;for(const id of ['line','stats','rows','err','range','se'])set(id,'')
+ model=null;for(const id of ['line','stats','rows','err','range','se','validation'])set(id,'')
  try{
  model=fit($('data').value)
  const {m,b,n,r2,sd,sm,sb,rows}=model
  set('line','Y = '+fmt(m)+' X '+(b<0?'− ':'+ ')+fmt(Math.abs(b)))
  set('stats','n = '+n+'  ·  R² = '+fmt(r2)+'  ·  Residual SD = '+fmt(sd))
+ if(model.validation){
+  const {rmse,worst}=model.validation
+  set('validation','RMSE = '+fmt(rmse)+(rmse===0?' · All predictions match.':
+   ' · Largest miss at X = '+fmt(worst.x)+' · Observed Y = '+fmt(worst.y)+' · Predicted Y = '+fmt(worst.predicted)))
+ }else set('validation','Unstable leave-one-out fit. Add measurements at more distinct X values.')
  set('se','Slope SE = '+fmt(sm)+' · Intercept SE = '+fmt(sb))
  rows.slice(0,100).forEach(p=>row('rows',p.map(fmt)))
  }catch(e){set('err',e.message);set('line','Waiting for valid data')}
