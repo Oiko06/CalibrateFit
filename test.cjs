@@ -24,4 +24,23 @@ for(const bad of ['1,5;', ';4,0', '1,2;3;4', '1,2,3;4', '1.2,3;4', '1,;4', '1,5;
  assert.throws(()=>fit('X;Y\n0;1,0\n'+bad+'\n2;5,0'),/Invalid pair on line 3/)
 }
 assert.throws(()=>fit('0,5,2,0\n1,3\n2,5'),/Invalid pair on line 1/)
+// Compare the linear-time calculation with independent refits.
+assert.equal(a.validation.rmse,0)
+assert.equal(fit('0,1\n0,2\n1,4').validation,null)
+const triangle=fit('0,1\n1,2\n2,1')
+near(triangle.validation.rmse,Math.sqrt(3))
+for(const pairs of [
+ [[0,2],[1,4],[2,8],[3,7],[4,10]],
+ [[-3,1],[-3,2],[0,2],[0,5],[2,7],[8,9]],
+ [[0,5],[1,5],[2,5],[3,5]]
+]){
+ const from=items=>fit(items.map(pair=>pair.join(',')).join('\n'))
+ const {rmse,worst}=from(pairs).validation
+ const errors=pairs.map(([x,y],i)=>y-from(pairs.filter((_,j)=>i!==j)).predict(x))
+ near(rmse,Math.hypot(...errors)/Math.sqrt(pairs.length))
+ near(Math.abs(worst.error),Math.max(...errors.map(Math.abs)))
+ near(worst.y-worst.predicted,worst.error)
+}
+const large=Array.from({length:10000},(_,i)=>i+';'+(2*i+1)).join('\n')
+near(fit(large).validation.rmse,0)
 console.log('Checks passed')
